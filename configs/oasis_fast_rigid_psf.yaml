@@ -1,0 +1,89 @@
+# OASIS-3, simulated LR views with rigid motion; fast runtime + PSF forward model.
+SETTINGS:
+  DIRECTORY: "./oasis_random_psf/sub-OAS30433_ses-M066_run-02_T1w"
+  PROJECT_NAME: "oasis_fast_rigid_psf"
+  NUM_WORKERS: 8
+
+DATASET:
+  SUBJECT_ID: "sub-OAS30433_ses-M066_run-02_T1w"
+  LR_CONTRAST1: "axial_LR"            # fixed
+  LR_CONTRAST2: "rigid_coronal_LR"    # moving
+  LR_CONTRAST3: "rigid2_sagittal_LR"  # second moving (3-view)
+  OUTPUT_GRID_ANCHOR: "lr_sample"     # output grid on the LR sample positions
+
+TRAINING:
+  SEED: 12
+  BATCH_SIZE: 8000   # 9 PSF taps per sample
+  AMP: true          # decoder MLP only
+  LR: 0.0004
+  OPTIM: "Adam"
+  SHUFFLING: true
+  LOSS: "MSELoss"
+  # registration loss (one of)
+  USE_MI: false
+  USE_NMI: false
+  USE_CC: true
+  initial_generation_epochs: 50
+  registration_epochs: 30
+  generation_epochs: 50
+  DEVICE_BATCHING: true
+  FUSED_ADAMW: true
+  BEST_STATE_ON_DEVICE: true
+  EARLY_STOPPING:
+    ENABLED: true
+    PATIENCE: 5
+    DELTA: 0.0005
+    DELTA_FRACTION: 0.1
+    PATIENCE_REGISTRATION: 5
+    PATIENCE_FINAL: 5
+    VERBOSE: true
+  IMAGE_HASH_BACKEND: triton
+  IMAGE_HASH_REDUCTION: atomic
+  IMAGE_SKIP_LOCKED_LEVELS: true
+  COMPILE_DECODER: true
+
+GENERATION_MODEL:
+  TYPE: "mlp"
+  HIDDEN_SIZE: 1024
+  NUM_LAYERS: 4
+  CONCAT_COORDS: true
+  # Hash grid (NGP) encoding
+  HASH_N_LEVELS: 16
+  HASH_N_FEATURES_PER_LEVEL: 32
+  HASH_LOG2_SIZE: 19
+  HASH_BASE_RESOLUTION: 16
+  HASH_PER_LEVEL_SCALE: 1.203
+  PROGRESSIVE_HASH_UNLOCK: true
+  HASH_UNLOCK_END_FRACTION: 0.9
+
+REGISTRATION_MODEL:
+  TYPE: "siren"
+  STRATEGY: sampled_siren   # fast phase 2
+  REGULARIZATION: "bending"
+  ALPHA: 3000
+  LR: 0.0001
+  STEPS_PER_EPOCH: 24
+  POINTS_PER_STEP: 8192
+  REGULARIZATION_POINTS: 1024
+  VALIDATION_POINTS: 16384
+  PATIENCE: 5
+  MIN_DELTA: 1.0e-05
+  RELATIVE_DELTA: 0.0001
+  REFINEMENT_EPOCHS: 20
+  REFINEMENT_LR_FACTOR: 0.1
+  CUDA_GRAPH: true
+
+RUNTIME:
+  ALLOW_TF32: true
+
+INFERENCE:
+  DIRECT_BATCHING: true
+  BATCH_SIZE: 50000   # no PSF at inference
+  IMAGE_HASH_BACKEND: triton
+
+# Slice-select PSF forward model (fixed Gaussian, FWHM = slice thickness).
+PSF:
+  ENABLED: true
+  FWHM_FACTOR: 1.0
+  NUM_TAPS: null            # null -> derived from sigma
+  SLICE_THICKNESS_MM: null  # null -> slice spacing from the LR affine

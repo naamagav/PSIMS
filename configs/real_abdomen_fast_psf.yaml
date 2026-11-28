@@ -1,0 +1,91 @@
+# Acquired abdomen T1 (3D VIBE): axial (fixed) + coronal; sagittal is the third view.
+SETTINGS:
+  DIRECTORY: "./abdomen_real/sub-abd04_ses-20260827_run-02_T1w"
+  PROJECT_NAME: "real_abdomen_fast_psf"
+  NUM_WORKERS: 8
+
+DATASET:
+  SUBJECT_ID: "sub-abd04_ses-20260827_run-02_T1w"
+  LR_CONTRAST1: "axial_LR"      # fixed, defines the output grid
+  LR_CONTRAST2: "coronal_LR"    # moving
+  LR_CONTRAST3: "sagittal_LR"   # second moving (3-view)
+  OUTPUT_GRID_ANCHOR: "lr_sample"
+  DESIRED_SPACING: auto         # LR in-plane spacing, isotropic
+  INTENSITY_NORMALIZATION: global
+
+TRAINING:
+  SEED: 12
+  BATCH_SIZE: 8000   # 9 PSF taps per sample
+  AMP: True          # decoder MLP only
+  DEVICE_BATCHING: True
+  FUSED_ADAMW: True
+  BEST_STATE_ON_DEVICE: True
+  IMAGE_HASH_BACKEND: triton
+  IMAGE_HASH_REDUCTION: atomic   # 'torch_embedding' is deterministic but slower
+  IMAGE_SKIP_LOCKED_LEVELS: True
+  COMPILE_DECODER: true
+  LR: 0.0004
+  OPTIM: "Adam"
+  SHUFFLING: True
+  LOSS: "MSELoss"
+  # registration loss (one of)
+  USE_MI: False
+  USE_NMI: False
+  USE_CC: True
+  initial_generation_epochs: 50
+  registration_epochs: 50
+  generation_epochs: 50
+  EARLY_STOPPING:
+    ENABLED: True
+    PATIENCE: 5
+    DELTA: 0.0005
+    DELTA_FRACTION: 0.001
+    PATIENCE_REGISTRATION: 15   # more room for real motion
+    PATIENCE_FINAL: 5
+    VERBOSE: True
+
+GENERATION_MODEL:
+  TYPE: "mlp"
+  HIDDEN_SIZE: 1024
+  NUM_LAYERS: 4
+  CONCAT_COORDS: True
+  # Hash grid (NGP) encoding
+  HASH_N_LEVELS: 16
+  HASH_N_FEATURES_PER_LEVEL: 32
+  HASH_LOG2_SIZE: 19
+  HASH_BASE_RESOLUTION: 16
+  HASH_PER_LEVEL_SCALE: 1.203
+  PROGRESSIVE_HASH_UNLOCK: True
+  HASH_UNLOCK_END_FRACTION: 0.9
+
+REGISTRATION_MODEL:
+  TYPE: "siren"
+  STRATEGY: sampled_siren   # fast phase 2 (required by CUDA_GRAPH)
+  REGULARIZATION: "bending"
+  ALPHA: 500
+  LR: 0.00001
+  STEPS_PER_EPOCH: 24
+  POINTS_PER_STEP: 8192
+  REGULARIZATION_POINTS: 1024
+  VALIDATION_POINTS: 16384
+  PATIENCE: 5
+  MIN_DELTA: 1.0e-05
+  RELATIVE_DELTA: 0.0001
+  REFINEMENT_EPOCHS: 20
+  REFINEMENT_LR_FACTOR: 0.1
+  CUDA_GRAPH: True
+
+# Slice-select PSF forward model (fixed Gaussian).
+PSF:
+  ENABLED: True
+  FWHM_FACTOR: 1.4          # 3D VIBE: sinc PSF + interpolated partitions
+  NUM_TAPS: null            # null -> derived from sigma
+  SLICE_THICKNESS_MM: 3.0   # contiguous 3.0 mm partitions
+
+INFERENCE:
+  DIRECT_BATCHING: True
+  BATCH_SIZE: 50000   # no PSF at inference
+  IMAGE_HASH_BACKEND: triton
+
+RUNTIME:
+  ALLOW_TF32: True

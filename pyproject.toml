@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sims-mri"
+version = "0.1.0"
+description = "PSIMS: PSF-Aware Single-Subject Multi-View MRI Super-Resolution with Implicit Neural Representations"
+requires-python = ">=3.10"
+license = "CC-BY-NC-SA-4.0"
+dependencies = [
+    "torch==2.6.0",
+    "torchvision==0.21.0",
+    "triton; sys_platform == 'linux'",   # IMAGE_HASH_BACKEND: triton
+    "numpy",
+    "nibabel",
+    "SimpleITK",
+    "PyYAML",
+    "scikit-learn",
+    "scikit-image",
+    "scipy",
+    "tqdm",
+    "matplotlib",
+    "lpips",
+    "mlflow",
+    "pandas",
+]
+
+[project.scripts]
+sims-mri-train-phase1 = "sims_mri.training.phase1_generation:_cli"
+sims-mri-train-phase2 = "sims_mri.training.phase2_registration:_cli"
+sims-mri-train-phase3 = "sims_mri.training.phase3_mixed_training:_cli"
+
+# CUDA 12.4 PyTorch wheels.
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchvision = { index = "pytorch-cu124" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sims_mri"]
