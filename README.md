@@ -8,7 +8,7 @@ PSIMS reconstructs an isotropic volume of one subject from several anisotropic
 (thick-slice) MRI views, using an implicit neural representation (INR):
 
 1. **Phase 1** fits the INR (hash-grid encoder + MLP) to the fixed view.
-2. **Phase 2** learns the registration of each moving view to the frozen INR.
+2. **Phase 2** learns the registration of each moving view.
 3. **Phase 3** refines the INR on all views jointly, using the frozen registrations.
 
 Every training phase that fits the INR models the slice-select point spread
@@ -49,7 +49,7 @@ bash scripts/setup_upstreams.sh
 
 This clones [IDIR](https://github.com/MIAGroupUT/IDIR) and
 [multi_contrast_inr](https://github.com/jqmcginnis/multi_contrast_inr) into the
-repository root; `sims_mri` adds them to `sys.path` on import.
+repository root.
 
 ## PSF forward model
 
@@ -58,7 +58,7 @@ LR voxel is a weighted average of the underlying isotropic volume along the
 slice direction. Training therefore compares `PSF(model(x))` with the acquired
 LR intensity, and the INR itself converges to the latent, sharp isotropic volume.
 
-- The PSF is a **fixed** Gaussian slice profile with FWHM = slice thickness ×
+- The PSF is a fixed Gaussian slice profile with FWHM = slice thickness ×
   `FWHM_FACTOR`, applied along each view's own slice axis (taken from its LR
   affine). It is evaluated as a K-tap quadrature: each training coordinate is
   expanded into K offset coordinates in the acquisition frame (before the
@@ -102,8 +102,19 @@ OASIS-3-BIDS-selected/
   ...
 ```
 
-The TSV has two columns: `participant_id` (e.g. `sub-OAS30433_ses-M066_run-02_T1w`)
-and `selected_scan` (the NIfTI path relative to the dataset root). Then run:
+The TSV file drives preprocessing. It is tab-separated (shown as a table here), with a header
+row and these two columns:
+
+| participant_id | selected_scan |
+|---|---|
+| sub-OAS30001_ses-M006_run-01_T1w | sub-OAS30001/ses-M006/anat/sub-OAS30001_ses-M006_run-01_T1w.nii.gz |
+| sub-OAS30433_ses-M066_run-02_T1w | sub-OAS30433/ses-M066/anat/sub-OAS30433_ses-M066_run-02_T1w.nii.gz |
+
+- `participant_id`: the subject identifier. It names the output folder
+  `<output-root>/<participant_id>/` and is the config's `DATASET.SUBJECT_ID`.
+- `selected_scan`: the path to the NIfTI file, relative to the dataset root.
+
+Rows whose scan file is missing are skipped. Then run:
 
 ```bash
 python scripts/preprocessing_brain_psf.py \
@@ -112,9 +123,8 @@ python scripts/preprocessing_brain_psf.py \
 ```
 
 For each subject it simulates 4 mm thick-slice axial, coronal and sagittal views:
-the volume is blurred along the slice axis with the same Gaussian slice profile
-as the training PSF (`--psf-fwhm-factor`, default 1.0) and every 4th slice is kept,
-leaving the in-plane axes untouched. The moving views get random rigid motion
+the volume is blurred along the slice axis with a Gaussian slice profile
+and every 4th slice is kept. The moving views get random rigid motion
 (`*_rigid_coronal_LR`, `*_rigid2_sagittal_LR`).
 
 ### PI-CAI prostate and abdomen (acquired views)
@@ -130,12 +140,12 @@ different subject.
 
 | Config | Data | Fixed view | Moving view (phase 2) | Third view |
 |---|---|---|---|---|
-| `oasis_fast_rigid_psf.yaml` | OASIS-3 | axial | rigid coronal | rigid sagittal |
-| `oasis_fast_rigid_sag_psf.yaml` | OASIS-3 | axial | rigid sagittal | – |
+| `oasis_fast_rigid_psf.yaml` | OASIS-3 T1w | axial | rigid coronal | rigid sagittal |
+| `oasis_fast_rigid_sag_psf.yaml` | OASIS-3 T1w | axial | rigid sagittal | – |
 | `picai_fast_psf.yaml` | PI-CAI T2w | axial | coronal | sagittal |
 | `picai_fast_sag_psf.yaml` | PI-CAI T2w | axial | sagittal | – |
-| `real_abdomen_fast_psf.yaml` | Abdomen T1 | axial | coronal | sagittal |
-| `real_abdomen_fast_sag_psf.yaml` | Abdomen T1 | axial | sagittal | – |
+| `real_abdomen_fast_psf.yaml` | Abdomen T1w | axial | coronal | sagittal |
+| `real_abdomen_fast_sag_psf.yaml` | Abdomen T1w | axial | sagittal | – |
 
 The `*_sag_psf.yaml` configs are only used for phase 2 of the third view. All
 configs use the fast path:
@@ -148,38 +158,71 @@ configs use the fast path:
 ## Typical workflow
 
 Each phase writes to `runs/<unique_id>/` and prints `Output directory: runs/<id>`
-at the end; checkpoints are passed to the next phase.
+at the end; checkpoints are passed to the next phase. In the commands below,
+`<phase1_id>`, `<phase2_id>`, `<phase2_view3_id>` and `<phase3_id>` are the
+`runs/<id>` folders printed at the end of each phase.
 
 ```bash
+export MLFLOW_ALLOW_FILE_STORE=true
+
 CFG=configs/oasis_fast_rigid_psf.yaml
 CFG_V3=configs/oasis_fast_rigid_sag_psf.yaml
 
 # Phase 1: fixed view
 sims-mri-train-phase1 --config $CFG --logging
 
-# Phase 2: view 2, and view 3 in the same normalized frame as view 2
-sims-mri-train-phase2 --config $CFG --phase1_checkpoint <P1>_model.pt --logging
-sims-mri-train-phase2 --config $CFG_V3 --phase1_checkpoint <P1>_model.pt \
-  --reference_contrast2 rigid_coronal_LR --logging
+# Phase 2: view 2
+sims-mri-train-phase2 \
+  --config $CFG \
+  --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
+  --logging
 
-# Phase 3: two views, or three views
-sims-mri-train-phase3 --config $CFG --phase1_checkpoint <P1>_model.pt \
-  --phase2_checkpoint <P2_view2>_model_rotation.pt --logging
-sims-mri-train-phase3 --config $CFG --phase1_checkpoint <P1>_model.pt \
-  --phase2_checkpoint <P2_view2>_model_rotation.pt \
-  --phase2_checkpoint_view3 <P2_view3>_model_rotation.pt --logging
+# Phase 2: view 3, in the same normalized frame as view 2
+sims-mri-train-phase2 \
+  --config $CFG_V3 \
+  --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
+  --reference_contrast2 rigid_coronal_LR \
+  --logging
 
-# Optional: INR fine-tune of a finished run (PSF fixed)
-sims-mri-train-phase3 --config $CFG --phase1_checkpoint <P1>_model.pt \
-  --phase2_checkpoint <P2_view2>_model_rotation.pt \
-  --inr-finetune --inr-ft-init-checkpoint <P3>_model_mix.pt --logging
+# Phase 3: two views
+sims-mri-train-phase3 \
+  --config $CFG \
+  --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
+  --phase2_checkpoint runs/<phase2_id>/<weight_subdir>/<checkpoint>_model_rotation.pt \
+  --logging
+
+# Phase 3: three views
+sims-mri-train-phase3 \
+  --config $CFG \
+  --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
+  --phase2_checkpoint runs/<phase2_id>/<weight_subdir>/<checkpoint>_model_rotation.pt \
+  --phase2_checkpoint_view3 runs/<phase2_view3_id>/<weight_subdir>/<checkpoint>_model_rotation.pt \
+  --logging
+
+# Optional: INR fine-tune of a finished 1-view (phase 1) run (PSF fixed)
+sims-mri-train-phase1 \
+  --config $CFG \
+  --inr-finetune \
+  --inr-ft-init-checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
+  --logging
+
+# Optional: INR fine-tune of a finished 2-view run (PSF fixed)
+# Use the same phase 1/2 checkpoints as that run. For a 3-view run, add its
+# --phase2_checkpoint_view3 and point --inr-ft-init-checkpoint at its _3view checkpoint.
+sims-mri-train-phase3 \
+  --config $CFG \
+  --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
+  --phase2_checkpoint runs/<phase2_id>/<weight_subdir>/<checkpoint>_model_rotation.pt \
+  --inr-finetune \
+  --inr-ft-init-checkpoint runs/<phase3_id>/<weight_subdir>/<checkpoint>_model_mix.pt \
+  --logging
 ```
 
 `--reference_contrast2` is the `LR_CONTRAST2` of the main config (`coronal_LR` for
 PI-CAI and abdomen). Phase 3 checks that the third view shares the primary
 normalization and stops otherwise.
 
-Outputs (under `runs/<id>/hash_*_img*/`): phase 1 writes `*_ct1_init.nii.gz` and
+Outputs (under `runs/<id>/hash_*_img*/`): phase 1 writes `*_ct1_init.nii.gz` (the phase 1 INR rendered on the fixed view's own voxel grid) and
 the isotropic `*_iso.nii.gz`; phase 3 writes the isotropic `*_mixed.nii.gz` and
 each view's frame (`*_ct1_mixed`, `*_ct2_mixed`, `*_ct3_mixed`). Runs are also
 logged to `runs/experiment_log_*.csv` and, with `--logging`, to MLflow (`./mlruns`).
