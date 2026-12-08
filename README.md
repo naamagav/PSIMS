@@ -163,33 +163,29 @@ at the end; checkpoints are passed to the next phase. In the commands below,
 `runs/<id>` folders printed at the end of each phase.
 
 ```bash
-export MLFLOW_ALLOW_FILE_STORE=true
 
 CFG=configs/oasis_fast_rigid_psf.yaml
 CFG_V3=configs/oasis_fast_rigid_sag_psf.yaml
 
 # Phase 1: fixed view
-sims-mri-train-phase1 --config $CFG --logging
+sims-mri-train-phase1 --config $CFG
 
 # Phase 2: view 2
 sims-mri-train-phase2 \
   --config $CFG \
   --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
-  --logging
 
 # Phase 2: view 3, in the same normalized frame as view 2
 sims-mri-train-phase2 \
   --config $CFG_V3 \
   --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
   --reference_contrast2 rigid_coronal_LR \
-  --logging
 
 # Phase 3: two views
 sims-mri-train-phase3 \
   --config $CFG \
   --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
   --phase2_checkpoint runs/<phase2_id>/<weight_subdir>/<checkpoint>_model_rotation.pt \
-  --logging
 
 # Phase 3: three views
 sims-mri-train-phase3 \
@@ -197,14 +193,12 @@ sims-mri-train-phase3 \
   --phase1_checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
   --phase2_checkpoint runs/<phase2_id>/<weight_subdir>/<checkpoint>_model_rotation.pt \
   --phase2_checkpoint_view3 runs/<phase2_view3_id>/<weight_subdir>/<checkpoint>_model_rotation.pt \
-  --logging
 
 # Optional: INR fine-tune of a finished 1-view (phase 1) run (PSF fixed)
 sims-mri-train-phase1 \
   --config $CFG \
   --inr-finetune \
   --inr-ft-init-checkpoint runs/<phase1_id>/<weight_subdir>/<checkpoint>_model.pt \
-  --logging
 
 # Optional: INR fine-tune of a finished 2-view run (PSF fixed)
 # Use the same phase 1/2 checkpoints as that run. For a 3-view run, add its
@@ -215,7 +209,6 @@ sims-mri-train-phase3 \
   --phase2_checkpoint runs/<phase2_id>/<weight_subdir>/<checkpoint>_model_rotation.pt \
   --inr-finetune \
   --inr-ft-init-checkpoint runs/<phase3_id>/<weight_subdir>/<checkpoint>_model_mix.pt \
-  --logging
 ```
 
 `--reference_contrast2` is the `LR_CONTRAST2` of the main config (`coronal_LR` for
