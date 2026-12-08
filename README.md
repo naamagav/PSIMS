@@ -2,7 +2,7 @@
 
 ## Method Overview
 
-![Overview of the three-phase framework](assets/overview_psf.png)
+![Overview of the three-phase framework](assets/overview.png)
 
 PSIMS reconstructs an isotropic volume of one subject from several anisotropic
 (thick-slice) MRI views, using an implicit neural representation (INR):
